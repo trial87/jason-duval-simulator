@@ -127,6 +127,8 @@ export const INTENT_PROTOTYPES = {
     'you are the only person i trust',
     'give me a hug kiss hold me close',
     'are we going to be okay together',
+    'hey babe partner lu lucia got my back',
+    'we are doing this for our son tomas',
   ],
   advice_help: [
     'what should i do about this situation',
@@ -316,7 +318,7 @@ export const INTENT_PROTOTYPES = {
     'fruit apple sandwich coffee morning chill',
   ],
   music_vibe: [
-    'turn up the radio i love this song',
+    'turn up the radio blast this song',
     'what music playlist are you listening to',
     'put on hoobastank or classic rock vibes',
     'this track goes hard driving soundtrack',
@@ -330,6 +332,8 @@ export const INTENT_PROTOTYPES = {
     'cal hampton conspiracy theories coast guard',
     'raul bautista boobie ike drequan real dimez',
     'leonida keys vice city key lento',
+    'brians marina tomas son baby',
+    'leonida penitentiary prison parole getting out ankle monitor',
     'have i seen you here before',
     'trust question mark trust',
     'i like monkeys bikers meth coke',

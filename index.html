@@ -3,16 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://api.openai.com https://generativelanguage.googleapis.com; base-uri 'self'; form-action 'self'; object-src 'none'; media-src 'none'; worker-src 'none'; frame-src 'none';">
+  <meta name="referrer" content="no-referrer">
   <title>Jason Duval — GTA VI</title>
-  <meta name="description" content="Type any message and get a deadpan adaptive response from Jason Duval from Grand Theft Auto VI — powered by client-side AI learning and persistent memory.">
+  <meta name="description" content="Text Jason Duval as Lucia Caminos from Grand Theft Auto VI — deadpan adaptive AI with encrypted browser vault storage.">
   <meta property="og:title" content="Jason Duval — GTA VI">
-  <meta property="og:description" content="Type any message and get a deadpan adaptive response from Jason Duval.">
+  <meta property="og:description" content="Text Jason Duval as Lucia Caminos with deadpan adaptive AI and encrypted local memory.">
   <meta property="og:type" content="website">
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=3">
 </head>
 <body>
   <div class="backdrop-vignette" aria-hidden="true"></div>
@@ -23,14 +25,14 @@
       <h1>JASON DUVAL</h1>
     </header>
 
-    <section id="messages" role="log" aria-live="polite" aria-label="Conversation with Jason Duval" hidden></section>
+    <section id="messages" role="log" aria-live="polite" aria-label="Conversation between Lucia and Jason Duval" hidden></section>
 
     <form id="chat-form" autocomplete="off">
       <input
         id="message-input"
         type="text"
-        placeholder="Say something to Jason..."
-        aria-label="Message to Jason Duval"
+        placeholder="Text Jason as Lucia..."
+        aria-label="Message Jason Duval as Lucia"
         maxlength="500"
         autofocus
       >
@@ -40,6 +42,7 @@
     <div id="utility-row">
       <button id="clear-btn" type="button" hidden>Clear</button>
       <button id="brain-btn" type="button" aria-haspopup="dialog" aria-controls="brain-modal">AI Memory</button>
+      <button id="security-btn" type="button" aria-haspopup="dialog" aria-controls="brain-modal">Security</button>
     </div>
   </main>
 
@@ -47,64 +50,100 @@
     <div class="modal-surface">
       <div class="modal-header">
         <h2 id="brain-modal-title">Jason's Memory</h2>
-        <button id="close-brain-btn" type="button" aria-label="Close memory panel">&times;</button>
+        <button id="close-brain-btn" type="button" aria-label="Close panel">&times;</button>
       </div>
 
-      <div id="brain-stats" class="brain-stats">
-        <div class="stat-item">
-          <span class="stat-value" id="stat-turns">0</span>
-          <span class="stat-label">Turns</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-value" id="stat-trust">22</span>
-          <span class="stat-label">Trust</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-value" id="stat-facts">0</span>
-          <span class="stat-label">Learned</span>
-        </div>
+      <div class="modal-tabs" role="tablist" aria-label="Panel view">
+        <button id="tab-memory" class="tab-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-memory">Memory</button>
+        <button id="tab-security" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-security">Security</button>
       </div>
 
-      <section class="modal-section">
-        <h3>Remembered</h3>
-        <div id="brain-facts" class="fact-list"></div>
-      </section>
-
-      <section class="modal-section">
-        <h3>Learned Style</h3>
-        <div id="brain-styles" class="style-bars"></div>
-      </section>
-
-      <details id="llm-details" class="modal-details">
-        <summary>Live LLM (Optional)</summary>
-        <form id="llm-form" autocomplete="off">
-          <label class="field-label" for="llm-provider">Provider</label>
-          <select id="llm-provider">
-            <option value="none">Built-in Adaptive AI</option>
-            <option value="openai">OpenAI</option>
-            <option value="gemini">Google Gemini</option>
-          </select>
-
-          <label class="field-label" for="llm-key">API Key</label>
-          <input id="llm-key" type="password" placeholder="Optional — stays in your browser">
-
-          <label class="field-label" for="llm-model">Model (optional)</label>
-          <input id="llm-model" type="text" placeholder="Default model">
-
-          <div class="llm-actions">
-            <button id="llm-save-btn" type="submit">Save</button>
-            <span id="llm-status" role="status" aria-live="polite"></span>
+      <div id="panel-memory" class="tab-panel" role="tabpanel" aria-labelledby="tab-memory">
+        <div id="brain-stats" class="brain-stats">
+          <div class="stat-item">
+            <span class="stat-value" id="stat-turns">0</span>
+            <span class="stat-label">Turns</span>
           </div>
-          <p class="llm-note">Saved locally in your browser only. Works without a key.</p>
-        </form>
-      </details>
+          <div class="stat-item">
+            <span class="stat-value" id="stat-trust">55</span>
+            <span class="stat-label">Trust</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-value" id="stat-facts">0</span>
+            <span class="stat-label">Learned</span>
+          </div>
+        </div>
 
-      <div class="modal-footer">
-        <button id="reset-brain-btn" type="button">Reset Memory</button>
+        <section class="modal-section">
+          <h3>Remembered (Lucia)</h3>
+          <div id="brain-facts" class="fact-list"></div>
+        </section>
+
+        <section class="modal-section">
+          <h3>Learned Style</h3>
+          <div id="brain-styles" class="style-bars"></div>
+        </section>
+
+        <details id="llm-details" class="modal-details">
+          <summary>Live LLM (Optional)</summary>
+          <form id="llm-form" autocomplete="off">
+            <label class="field-label" for="llm-provider">Provider</label>
+            <select id="llm-provider">
+              <option value="none">Built-in Adaptive AI</option>
+              <option value="openai">OpenAI</option>
+              <option value="gemini">Google Gemini</option>
+            </select>
+
+            <label class="field-label" for="llm-key">API Key</label>
+            <input id="llm-key" type="password" placeholder="Optional — encrypted locally">
+
+            <label class="field-label" for="llm-model">Model (optional)</label>
+            <input id="llm-model" type="text" placeholder="Default model">
+
+            <div class="llm-actions">
+              <button id="llm-save-btn" type="submit">Save</button>
+              <span id="llm-status" role="status" aria-live="polite"></span>
+            </div>
+            <p class="llm-note">Encrypted with AES-256-GCM in your browser only. Works without a key.</p>
+          </form>
+        </details>
+
+        <div class="modal-footer">
+          <button id="reset-brain-btn" type="button">Reset Memory</button>
+        </div>
+      </div>
+
+      <div id="panel-security" class="tab-panel" role="tabpanel" aria-labelledby="tab-security" hidden>
+        <section class="modal-section">
+          <h3>Active Defenses</h3>
+          <div id="security-status-list" class="sec-status-list"></div>
+        </section>
+
+        <section class="modal-section sec-divider">
+          <h3>Passphrase Vault Lock</h3>
+          <form id="vault-form" autocomplete="off">
+            <input id="vault-passphrase" type="password" minlength="6" placeholder="Passphrase (min 6 chars)" aria-label="Vault passphrase">
+            <div class="vault-actions">
+              <button id="vault-primary-btn" type="submit">Enable Lock</button>
+              <button id="vault-lock-btn" type="button" hidden>Lock Now</button>
+              <button id="vault-remove-btn" type="button" hidden>Remove Lock</button>
+            </div>
+            <p id="vault-feedback" class="llm-note" role="status" aria-live="polite">Uses PBKDF2-SHA-256 (310,000 iterations) + 10m auto-lock.</p>
+          </form>
+        </section>
+
+        <section class="modal-section sec-divider">
+          <h3>Audit Log</h3>
+          <div id="security-log" class="sec-log"></div>
+        </section>
+
+        <div class="modal-footer">
+          <button id="shred-btn" class="danger-btn" type="button">Shred All Data</button>
+        </div>
       </div>
     </div>
   </dialog>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/app.js?v=3"></script>
 </body>
 </html>

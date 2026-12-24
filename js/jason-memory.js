@@ -1,4 +1,19 @@
-const STORAGE_KEY = 'jason_duval_brain_v1';
+import {
+  encryptVault,
+  decryptVault,
+  createPassphraseEnvelope,
+  unlockEnvelopeWithPassphrase,
+  lockActivePassphraseVault,
+  setVaultState,
+  getActiveVaultMeta,
+  touchVaultActivity,
+  panicShredStorage,
+  safeJsonParse,
+  logSecurityEvent,
+} from './security.js';
+
+const LEGACY_STORAGE_KEY = 'jason_duval_brain_v1';
+const ENCRYPTED_STORAGE_KEY = 'jason_duval_brain_enc_v2';
 
 export const STYLES = [
   'deadpan_minimal',
@@ -25,7 +40,7 @@ const MAX_PHRASE_SCORES = 120;
 const INITIAL_PRIORS = {
   crisis_drama: { deadpan_minimal: 1.5, dry_wit: 0.7, real_talk: 0.5, contextual_grounded: 0.6 },
   grief_loss: { deadpan_minimal: 1.2, real_talk: 1.0, contextual_grounded: 0.6 },
-  romance_affection: { real_talk: 1.35, deadpan_minimal: 0.9, gta_lore: 0.85 },
+  romance_affection: { real_talk: 1.4, deadpan_minimal: 0.85, gta_lore: 0.95 },
   advice_help: { contextual_grounded: 1.35, real_talk: 0.95, dry_wit: 0.7, deadpan_minimal: 0.5 },
   choice_ab: { contextual_grounded: 1.4, dry_wit: 0.8, deadpan_minimal: 0.4 },
   complaint_vent: { contextual_grounded: 1.2, dry_wit: 0.95, deadpan_minimal: 0.85, real_talk: 0.7 },
@@ -42,21 +57,25 @@ const INITIAL_PRIORS = {
   food_chill: { gta_lore: 1.15, deadpan_minimal: 1.0, contextual_grounded: 0.85 },
   music_vibe: { gta_lore: 1.25, deadpan_minimal: 0.85, dry_wit: 0.7 },
   gta_lore: { gta_lore: 1.6, dry_wit: 0.7, deadpan_minimal: 0.6 },
-  greeting: { deadpan_minimal: 1.35, contextual_grounded: 0.6, dry_wit: 0.5 },
-  farewell: { deadpan_minimal: 1.2, gta_lore: 0.9, real_talk: 0.5 },
-  gratitude_praise: { deadpan_minimal: 1.15, dry_wit: 0.8, real_talk: 0.7 },
-  apology: { real_talk: 1.1, deadpan_minimal: 1.0, contextual_grounded: 0.75 },
+  greeting: { deadpan_minimal: 1.3, contextual_grounded: 0.7, dry_wit: 0.55 },
+  farewell: { deadpan_minimal: 1.15, gta_lore: 0.95, real_talk: 0.6 },
+  gratitude_praise: { deadpan_minimal: 1.1, dry_wit: 0.8, real_talk: 0.8 },
+  apology: { real_talk: 1.15, deadpan_minimal: 0.95, contextual_grounded: 0.75 },
   philosophical: { real_talk: 1.25, dry_wit: 0.85, deadpan_minimal: 0.75 },
   general: { deadpan_minimal: 1.15, contextual_grounded: 0.9, dry_wit: 0.85, real_talk: 0.45 },
 };
 
-let memoryFallback = null;
+let inMemoryFallback = null;
+let cachedEnvelopeMeta = { mode: 'device', saltBytes: null, iter: null };
+let persistChain = Promise.resolve();
 
-function hasLocalStorage() {
+function getStorage() {
   try {
-    return typeof localStorage !== 'undefined' && localStorage !== null;
+    return typeof globalThis.localStorage !== 'undefined' && globalThis.localStorage !== null
+      ? globalThis.localStorage
+      : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -81,15 +100,17 @@ function buildInitialBandit() {
 
 export function createDefaultBrain() {
   return {
-    version: 1,
+    version: 2,
     turns: 0,
     feedbackCount: 0,
     relationship: {
-      trust: 22,
-      warmth: 18,
+      trust: 55,
+      warmth: 50,
     },
     userProfile: {
-      name: null,
+      character: 'Lucia',
+      name: 'Lucia',
+      alias: null,
       likes: [],
       dislikes: [],
       facts: [],
@@ -101,8 +122,8 @@ export function createDefaultBrain() {
       deadpan_minimal: 0.35,
       contextual_grounded: 0.30,
       dry_wit: 0.25,
-      real_talk: 0.15,
-      gta_lore: 0.15,
+      real_talk: 0.20,
+      gta_lore: 0.18,
     },
     learnedTokens: {},
     phraseScores: {},
@@ -122,13 +143,31 @@ function mergeWithDefaults(parsed) {
   base.feedbackCount = Number.isFinite(parsed.feedbackCount) ? parsed.feedbackCount : 0;
 
   if (parsed.relationship && typeof parsed.relationship === 'object') {
-    base.relationship.trust = clamp(Number(parsed.relationship.trust) || 22, 0, 100);
-    base.relationship.warmth = clamp(Number(parsed.relationship.warmth) || 18, 0, 100);
+    base.relationship.trust = clamp(
+      Number.isFinite(Number(parsed.relationship.trust)) ? Number(parsed.relationship.trust) : 55,
+      0,
+      100
+    );
+    base.relationship.warmth = clamp(
+      Number.isFinite(Number(parsed.relationship.warmth)) ? Number(parsed.relationship.warmth) : 50,
+      0,
+      100
+    );
   }
 
   if (parsed.userProfile && typeof parsed.userProfile === 'object') {
     const up = parsed.userProfile;
-    base.userProfile.name = typeof up.name === 'string' && up.name.trim() ? up.name.trim() : null;
+    base.userProfile.character = 'Lucia';
+    base.userProfile.name = 'Lucia';
+    if (typeof up.alias === 'string' && up.alias.trim()) {
+      base.userProfile.alias = up.alias.trim();
+    } else if (
+      typeof up.name === 'string' &&
+      up.name.trim() &&
+      !/^(lucia|lu)$/i.test(up.name.trim())
+    ) {
+      base.userProfile.alias = up.name.trim();
+    }
     base.userProfile.likes = Array.isArray(up.likes) ? up.likes.slice(-MAX_LIST_ITEMS) : [];
     base.userProfile.dislikes = Array.isArray(up.dislikes) ? up.dislikes.slice(-MAX_LIST_ITEMS) : [];
     base.userProfile.facts = Array.isArray(up.facts) ? up.facts.slice(-MAX_LIST_ITEMS) : [];
@@ -180,59 +219,217 @@ function mergeWithDefaults(parsed) {
   return base;
 }
 
-export function loadBrain() {
-  if (hasLocalStorage()) {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        return mergeWithDefaults(JSON.parse(raw));
-      }
-    } catch {
-      // Fall through to default
+function readStoredEnvelope() {
+  const ls = getStorage();
+  if (!ls) return null;
+  const raw = ls.getItem(ENCRYPTED_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    return safeJsonParse(raw);
+  } catch {
+    return { corrupt: true };
+  }
+}
+
+function writeRawEnvelope(envelope) {
+  const ls = getStorage();
+  if (!ls) return;
+  try {
+    ls.setItem(ENCRYPTED_STORAGE_KEY, JSON.stringify(envelope));
+  } catch {
+    // Ignore storage quota issues gracefully
+  }
+}
+
+/**
+ * Loads the AES-256-GCM encrypted brain vault, auto-migrating any legacy plaintext storage.
+ */
+export async function initEncryptedBrain() {
+  const ls = getStorage();
+  const envelope = readStoredEnvelope();
+
+  if (envelope) {
+    if (envelope.corrupt) {
+      logSecurityEvent('tamper_detected', 'Corrupt encrypted vault JSON reset');
+      const fresh = createDefaultBrain();
+      setVaultState('device', false);
+      cachedEnvelopeMeta = { mode: 'device', saltBytes: null, iter: null };
+      await persistEncryptedBrain(fresh);
+      return { brain: fresh, locked: false, tampered: true };
     }
-  } else if (memoryFallback) {
-    return mergeWithDefaults(JSON.parse(memoryFallback));
+
+    if (envelope.mode === 'passphrase') {
+      cachedEnvelopeMeta = { mode: 'passphrase', saltBytes: envelope.salt || null, iter: envelope.iter || null };
+      setVaultState('passphrase', true);
+      logSecurityEvent('vault_locked', 'Passphrase vault requires unlock');
+      return { brain: createDefaultBrain(), locked: true, tampered: false };
+    }
+
+    const res = await decryptVault(envelope);
+    if (res.ok) {
+      setVaultState('device', false);
+      cachedEnvelopeMeta = { mode: 'device', saltBytes: null, iter: null };
+      const brain = mergeWithDefaults(res.data);
+      inMemoryFallback = JSON.stringify(brain);
+      return { brain, locked: false, tampered: false };
+    }
+
+    // Tampered or key mismatch — isolate cleanly
+    const fresh = createDefaultBrain();
+    setVaultState('device', false);
+    cachedEnvelopeMeta = { mode: 'device', saltBytes: null, iter: null };
+    return { brain: fresh, locked: false, tampered: true };
+  }
+
+  // Migrate legacy plaintext v1 storage if present, then overwrite & remove plaintext
+  if (ls) {
+    const legacyRaw = ls.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      try {
+        const parsed = safeJsonParse(legacyRaw);
+        const migrated = mergeWithDefaults(parsed);
+        setVaultState('device', false);
+        cachedEnvelopeMeta = { mode: 'device', saltBytes: null, iter: null };
+        await persistEncryptedBrain(migrated);
+        await panicShredStorage([LEGACY_STORAGE_KEY]);
+        // Ensure device vault state stayed active after shredding legacy key only
+        setVaultState('device', false);
+        await persistEncryptedBrain(migrated);
+        logSecurityEvent('vault_migrated', 'Migrated legacy plaintext storage to AES-256-GCM');
+        return { brain: migrated, locked: false, tampered: false };
+      } catch {
+        ls.removeItem(LEGACY_STORAGE_KEY);
+      }
+    }
+  }
+
+  const fresh = createDefaultBrain();
+  setVaultState('device', false);
+  cachedEnvelopeMeta = { mode: 'device', saltBytes: null, iter: null };
+  await persistEncryptedBrain(fresh);
+  logSecurityEvent('vault_init', 'Initialized AES-256-GCM device vault');
+  return { brain: fresh, locked: false, tampered: false };
+}
+
+/**
+ * Encrypts and persists the brain to localStorage (never writes plaintext JSON).
+ */
+export function persistEncryptedBrain(brain) {
+  pruneLearnedData(brain);
+  inMemoryFallback = JSON.stringify(brain);
+
+  const meta = getActiveVaultMeta();
+  if (meta.mode === 'passphrase' && meta.locked) {
+    return persistChain;
+  }
+
+  if (touchVaultActivity()) {
+    return persistChain;
+  }
+
+  persistChain = persistChain
+    .then(async () => {
+      const ls = getStorage();
+      if (!ls) return;
+      const curMeta = getActiveVaultMeta();
+      if (curMeta.mode === 'passphrase' && !curMeta.locked && curMeta.hasActivePassphraseKey) {
+        const prevEnv = readStoredEnvelope();
+        const saltStr = prevEnv?.salt || cachedEnvelopeMeta.saltBytes;
+        const envelope = await encryptVault(brain, null, { mode: 'passphrase' });
+        if (saltStr) envelope.salt = saltStr;
+        if (prevEnv?.iter || cachedEnvelopeMeta.iter) {
+          envelope.iter = prevEnv?.iter || cachedEnvelopeMeta.iter;
+        }
+        writeRawEnvelope(envelope);
+      } else if (curMeta.mode === 'device') {
+        const envelope = await encryptVault(brain, null, { mode: 'device' });
+        writeRawEnvelope(envelope);
+      }
+    })
+    .catch(() => {
+      // Fail closed without leaking plaintext
+    });
+
+  return persistChain;
+}
+
+export async function enableVaultPassphrase(passphrase, brain) {
+  pruneLearnedData(brain);
+  const envelope = await createPassphraseEnvelope(brain, passphrase);
+  cachedEnvelopeMeta = {
+    mode: 'passphrase',
+    saltBytes: envelope.salt || null,
+    iter: envelope.iter || null,
+  };
+  writeRawEnvelope(envelope);
+  return getBrainSnapshot(brain);
+}
+
+export async function unlockBrainVault(passphrase) {
+  const envelope = readStoredEnvelope();
+  if (!envelope || envelope.mode !== 'passphrase') {
+    return { ok: false, reason: 'not_passphrase_vault' };
+  }
+  const res = await unlockEnvelopeWithPassphrase(envelope, passphrase);
+  if (!res.ok) return res;
+  const brain = mergeWithDefaults(res.data);
+  inMemoryFallback = JSON.stringify(brain);
+  return { ok: true, brain };
+}
+
+export function lockBrainVault() {
+  lockActivePassphraseVault();
+  inMemoryFallback = null;
+}
+
+export async function disableVaultPassphrase(brain) {
+  setVaultState('device', false);
+  cachedEnvelopeMeta = { mode: 'device', saltBytes: null, iter: null };
+  await persistEncryptedBrain(brain);
+  logSecurityEvent('vault_unlocked', 'Switched back to device AES-256-GCM key');
+  return getBrainSnapshot(brain);
+}
+
+export function loadBrain() {
+  if (inMemoryFallback) {
+    try {
+      return mergeWithDefaults(safeJsonParse(inMemoryFallback));
+    } catch {
+      return createDefaultBrain();
+    }
   }
   return createDefaultBrain();
 }
 
 export function saveBrain(brain) {
-  pruneLearnedData(brain);
-  const serialized = JSON.stringify(brain);
-  if (hasLocalStorage()) {
-    try {
-      localStorage.setItem(STORAGE_KEY, serialized);
-    } catch {
-      // Ignore quota errors gracefully
-    }
-  } else {
-    memoryFallback = serialized;
-  }
+  void persistEncryptedBrain(brain);
 }
 
 export function resetBrain() {
   const fresh = createDefaultBrain();
-  if (hasLocalStorage()) {
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore
-    }
+  inMemoryFallback = JSON.stringify(fresh);
+  if (getActiveVaultMeta().mode === 'device') {
+    void persistEncryptedBrain(fresh);
   }
-  memoryFallback = null;
-  saveBrain(fresh);
+  return fresh;
+}
+
+export async function shredAllMemory() {
+  await panicShredStorage([ENCRYPTED_STORAGE_KEY, LEGACY_STORAGE_KEY]);
+  const fresh = createDefaultBrain();
+  inMemoryFallback = JSON.stringify(fresh);
+  cachedEnvelopeMeta = { mode: 'device', saltBytes: null, iter: null };
+  await persistEncryptedBrain(fresh);
   return fresh;
 }
 
 function pruneLearnedData(brain) {
-  // Prune topics to top N by count
   const topicEntries = Object.entries(brain.userProfile.topics || {});
   if (topicEntries.length > MAX_TOPICS) {
     topicEntries.sort((a, b) => b[1] - a[1]);
     brain.userProfile.topics = Object.fromEntries(topicEntries.slice(0, MAX_TOPICS));
   }
 
-  // Prune learned tokens by total absolute magnitude
   const tokenEntries = Object.entries(brain.learnedTokens || {});
   if (tokenEntries.length > MAX_LEARNED_TOKENS) {
     tokenEntries.sort((a, b) => {
@@ -243,7 +440,6 @@ function pruneLearnedData(brain) {
     brain.learnedTokens = Object.fromEntries(tokenEntries.slice(0, MAX_LEARNED_TOKENS));
   }
 
-  // Prune phraseScores to most recent
   const phraseEntries = Object.entries(brain.phraseScores || {});
   if (phraseEntries.length > MAX_PHRASE_SCORES) {
     phraseEntries.sort((a, b) => (b[1].lastUsedTurn || 0) - (a[1].lastUsedTurn || 0));
@@ -267,10 +463,6 @@ function ensureIntentBandit(brain, intent) {
   return brain.bandit[intent];
 }
 
-/**
- * Selects a Jason response style using UCB1 exploration + softmax sampling
- * combining per-intent bandit arms with the user's global style bias.
- */
 export function selectStyle(brain, intent, availableStyles, explorationRate = 0.32) {
   const pool = availableStyles.filter((s) => STYLES.includes(s));
   if (pool.length === 0) return 'deadpan_minimal';
@@ -284,15 +476,13 @@ export function selectStyle(brain, intent, availableStyles, explorationRate = 0.
     const mean = arm.rewardSum / Math.max(0.5, arm.pulls);
     const ucb = explorationRate * Math.sqrt(Math.log(totalPulls + 1) / Math.max(0.5, arm.pulls));
     const globalBias = (brain.globalStyleBias[style] || 0) * 0.55;
-    // Slight warmth/trust drift for real_talk as user bonds with Jason
-    const trustBonus = style === 'real_talk' ? (brain.relationship.trust - 22) * 0.004 : 0;
+    const trustBonus = style === 'real_talk' ? (brain.relationship.trust - 55) * 0.004 : 0;
     return {
       style,
       value: mean + ucb + globalBias + trustBonus,
     };
   });
 
-  // Softmax sampling for natural variation while strongly favoring learned winners
   const temperature = 0.34;
   const maxVal = Math.max(...scored.map((s) => s.value));
   const exps = scored.map((s) => Math.exp((s.value - maxVal) / temperature));
@@ -306,10 +496,6 @@ export function selectStyle(brain, intent, availableStyles, explorationRate = 0.
   return scored[0].style;
 }
 
-/**
- * Updates the contextual bandit, global style bias, vocabulary weights, and phrase score.
- * Pass isAdjustment = true when switching or undoing a vote on an already-rated turn.
- */
 export function updateBanditReward(
   brain,
   intent,
@@ -332,7 +518,6 @@ export function updateBanditReward(
     clamp((brain.globalStyleBias[style] || 0) + reward * lr, -0.8, 1.2).toFixed(3)
   );
 
-  // Reinforce vocabulary-to-intent association online
   if (Array.isArray(tokens) && tokens.length > 0) {
     const tokenDelta = reward * 0.25;
     for (const token of tokens.slice(0, 8)) {
@@ -368,17 +553,18 @@ function addUniqueCaseInsensitive(list, value, maxLen) {
   return true;
 }
 
-/**
- * Integrates extracted personal facts, preferences, and custom taught rules into persistent memory.
- * @returns {string[]} Summaries of newly learned items
- */
 export function integrateFacts(brain, extracted, keySubject) {
   const learned = [];
   const profile = brain.userProfile;
 
-  if (extracted?.name && extracted.name !== profile.name) {
-    profile.name = extracted.name;
-    learned.push(`Name: ${extracted.name}`);
+  // Player is canonically Lucia ("Lu"); custom nicknames become alias
+  if (extracted?.name) {
+    if (/^(lucia|lu)$/i.test(extracted.name)) {
+      profile.name = 'Lucia';
+    } else if (extracted.name !== profile.alias) {
+      profile.alias = extracted.name;
+      learned.push(`Alias: ${extracted.name}`);
+    }
   }
 
   if (Array.isArray(extracted?.likes)) {
@@ -386,7 +572,6 @@ export function integrateFacts(brain, extracted, keySubject) {
       if (addUniqueCaseInsensitive(profile.likes, like, MAX_LIST_ITEMS)) {
         learned.push(`Likes: ${like}`);
       }
-      // Remove contradiction if previously disliked
       profile.dislikes = profile.dislikes.filter((d) => d.toLowerCase() !== like.toLowerCase());
     }
   }
@@ -430,25 +615,25 @@ export function integrateFacts(brain, extracted, keySubject) {
 }
 
 export function updateRelationship(brain, analysis) {
-  let trustDelta = 0.6;
+  let trustDelta = 0.5;
   let warmthDelta = 0.4;
 
   if (analysis.intent === 'romance_affection' || analysis.intent === 'gratitude_praise') {
-    trustDelta += 2.4;
-    warmthDelta += 3.2;
+    trustDelta += 2.2;
+    warmthDelta += 3.0;
   } else if (analysis.intent === 'personal_intro' || analysis.intent === 'personal_preference' || analysis.intent === 'grief_loss') {
-    trustDelta += 2.0;
-    warmthDelta += 1.8;
+    trustDelta += 1.6;
+    warmthDelta += 1.5;
   } else if (analysis.intent === 'apology') {
     trustDelta += 1.5;
     warmthDelta += 2.0;
   } else if (analysis.intent === 'threat_hostility') {
-    trustDelta -= 3.0;
-    warmthDelta -= 4.0;
+    trustDelta -= 2.5;
+    warmthDelta -= 3.5;
   } else if (analysis.sentiment > 0.35) {
-    warmthDelta += 1.1;
+    warmthDelta += 1.0;
   } else if (analysis.sentiment < -0.35 && analysis.intent !== 'complaint_vent') {
-    warmthDelta -= 0.6;
+    warmthDelta -= 0.5;
   }
 
   brain.relationship.trust = Number(clamp(brain.relationship.trust + trustDelta, 0, 100).toFixed(1));
@@ -471,7 +656,7 @@ export function getNormalizedStyleWeights(brain) {
 export function getBrainSnapshot(brain) {
   const up = brain.userProfile;
   const factCount =
-    (up.name ? 1 : 0) +
+    (up.alias ? 1 : 0) +
     up.likes.length +
     up.dislikes.length +
     up.facts.length +
@@ -485,7 +670,9 @@ export function getBrainSnapshot(brain) {
     factCount,
     learnedTokenCount: Object.keys(brain.learnedTokens || {}).length,
     userProfile: {
-      name: up.name,
+      character: 'Lucia',
+      name: 'Lucia',
+      alias: up.alias,
       likes: [...up.likes],
       dislikes: [...up.dislikes],
       facts: [...up.facts],
@@ -501,6 +688,7 @@ export function getBrainSnapshot(brain) {
       model: brain.llmConfig.model,
       hasKey: Boolean(brain.llmConfig.apiKey),
     },
+    vault: getActiveVaultMeta(),
   };
 }
 
@@ -509,7 +697,6 @@ export function updateLlmConfig(brain, config = {}) {
   brain.llmConfig.provider = provider;
   if (typeof config.apiKey === 'string') {
     const trimmed = config.apiKey.trim();
-    // Allow clearing or updating key without wiping when placeholder left blank if provider unchanged
     if (trimmed.length > 0 || provider === 'none') {
       brain.llmConfig.apiKey = trimmed;
     }
